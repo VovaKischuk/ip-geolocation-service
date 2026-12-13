@@ -22,14 +22,14 @@ Or use `make docker-up`, `make docker-test` and `make docker-down`.
 
 | Compose service | Image stage | Purpose |
 |---|---|---|
-| `api` | `runtime` | Slim Python 3.15 image with only the production virtualenv, running as a non-root user, with a `HEALTHCHECK` on `/health` |
+| `api` | `runtime` | Slim Python 3.14 image with only the production virtualenv, running as a non-root user, with a `HEALTHCHECK` on `/health` |
 | `tests` | `dev` | Same base image plus dev dependencies and tests. Runs ruff, mypy and pytest. Only starts on demand (`test` profile) |
 
 Settings come from `.env` if it exists (see [Configuration](#configuration)).
 
 ### Locally
 
-Requirements: Python 3.15 and [uv](https://docs.astral.sh/uv/). uv downloads Python 3.15 automatically if you don't have it.
+Requirements: Python 3.14 and [uv](https://docs.astral.sh/uv/). uv downloads Python 3.14 automatically if you don't have it.
 
 ```bash
 make install   # or: uv sync

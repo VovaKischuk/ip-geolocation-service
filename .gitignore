@@ -10,3 +10,5 @@ dist/
 .env
 .idea/
 .DS_Store
+data/credentials.json
+.import_linter_cache/

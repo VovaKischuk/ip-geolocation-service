@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- base: Python + uv, shared by every stage --------------------------------
-FROM python:3.15-slim AS base
+FROM python:3.14-slim AS base
 COPY --from=ghcr.io/astral-sh/uv:0.13.14 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -32,7 +32,7 @@ ENV PATH="/app/.venv/bin:$PATH"
 CMD ["sh", "-c", "ruff check . && ruff format --check . && codespell && lint-imports && mypy && pytest"]
 
 # ---- runtime: slim image with only the virtualenv, running as non-root -------
-FROM python:3.15-slim AS runtime
+FROM python:3.14-slim AS runtime
 RUN groupadd --system app && useradd --system --gid app --no-create-home app
 COPY --from=builder /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" \
