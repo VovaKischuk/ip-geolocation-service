@@ -1,0 +1,89 @@
+[project]
+name = "geolocation-service"
+version = "1.0.0"
+description = "IP address geolocation microservice built with FastAPI."
+readme = "README.md"
+requires-python = ">=3.15"
+dependencies = [
+    "fastapi>=0.115",
+    "httpx>=0.27",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.5",
+    "pyyaml>=6.0",
+    "uvicorn[standard]>=0.32",
+]
+
+[dependency-groups]
+dev = [
+    "codespell>=2.4.3",
+    "import-linter>=2.17",
+    "mypy>=1.13",
+    "openapi-core>=0.19",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "respx>=0.21",
+    "ruff>=0.8",
+    "types-pyyaml>=6.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/geolocation_service"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py315"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "N", "SIM", "RUF", "ASYNC", "PT", "C4", "RET", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]  # assert is the whole point of tests
+
+[tool.codespell]
+skip = "./.venv,./.idea,./uv.lock,./htmlcov,*.pyc"
+
+[tool.importlinter]
+root_package = "geolocation_service"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers: main -> api | providers -> domain"
+type = "layers"
+layers = [
+    "geolocation_service.main",
+    "geolocation_service.api | geolocation_service.providers",
+    "geolocation_service.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "Domain is framework-free and configuration-free"
+type = "forbidden"
+source_modules = ["geolocation_service.domain"]
+forbidden_modules = ["fastapi", "starlette", "httpx", "uvicorn", "geolocation_service.config"]
+
+[[tool.importlinter.contracts]]
+name = "Providers don't depend on the web framework"
+type = "forbidden"
+source_modules = ["geolocation_service.providers"]
+forbidden_modules = ["fastapi", "starlette", "uvicorn"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["respx.*", "openapi_core.*"]
+ignore_missing_imports = true
+
+[tool.coverage.report]
+# Exhaustiveness guards: unreachable at runtime, enforced by mypy instead.
+exclude_also = ["case unreachable:"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers --cov=geolocation_service --cov-report=term-missing"

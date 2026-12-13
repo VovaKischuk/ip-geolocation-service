@@ -1,0 +1,419 @@
+openapi: 3.1.0
+info:
+  title: IP Geolocation Service
+  version: 1.0.0
+  summary: Look up the geographic location and network owner of an IP address.
+  description: |
+    Resolves public IPv4 and IPv6 addresses to their approximate location
+    (country, region, city, coordinates, time zone) and network details
+    (ISP, organization, autonomous system).
+
+    ## Conventions
+    - All endpoints are versioned under `/v1`. Breaking changes ship as `/v2`.
+    - Field names use `snake_case`. Any field the data source cannot provide
+      for an address is returned as `null`, not omitted, so the response shape
+      never changes.
+    - Every error uses [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457)
+      (`application/problem+json`). Branch on the stable `code` field, not on
+      `title` or `detail`, which are written for people and may change.
+
+    ## Data source
+    Geolocation data comes from [ip-api.com](https://ip-api.com). Its free tier
+    allows 45 lookups per minute for the whole service. When that quota runs
+    out, the service returns `503` with a `Retry-After` header.
+  contact:
+    name: Platform Team
+  license:
+    name: MIT
+    identifier: MIT
+
+tags:
+  - name: Geolocation
+    description: IP address geolocation lookups.
+  - name: Operations
+    description: Service health checks.
+
+paths:
+  /v1/geolocations/me:
+    get:
+      tags: [Geolocation]
+      operationId: getClientGeolocation
+      summary: Look up the caller's IP address
+      description: |
+        Returns geolocation data for the IP address the request came from.
+
+        When the service runs behind a reverse proxy or load balancer, the
+        client address is read from the `X-Forwarded-For` header, but only when
+        the immediate peer is a trusted proxy (configured with
+        `GEO_TRUSTED_PROXIES`). Otherwise the header is ignored, so clients
+        cannot spoof their address.
+      responses:
+        "200":
+          $ref: "#/components/responses/Geolocation"
+        "404":
+          $ref: "#/components/responses/GeolocationNotFound"
+        "422":
+          $ref: "#/components/responses/NonPublicIpAddress"
+        "502":
+          $ref: "#/components/responses/UpstreamError"
+        "503":
+          $ref: "#/components/responses/UpstreamRateLimited"
+        "504":
+          $ref: "#/components/responses/UpstreamTimeout"
+
+  /v1/geolocations/{ip_address}:
+    get:
+      tags: [Geolocation]
+      operationId: getGeolocation
+      summary: Look up an IP address
+      description: |
+        Returns geolocation data for a public IPv4 or IPv6 address.
+
+        Private, loopback, link-local, multicast and other reserved addresses
+        have no geographic location and are rejected with `422`, without using
+        the upstream quota.
+      parameters:
+        - name: ip_address
+          in: path
+          required: true
+          description: IPv4 address in dotted-decimal notation, or an IPv6 address.
+          schema:
+            type: string
+            anyOf:
+              - format: ipv4
+              - format: ipv6
+          examples:
+            ipv4:
+              summary: IPv4 address
+              value: 8.8.8.8
+            ipv6:
+              summary: IPv6 address
+              value: "2001:4860:4860::8888"
+      responses:
+        "200":
+          $ref: "#/components/responses/Geolocation"
+        "404":
+          $ref: "#/components/responses/GeolocationNotFound"
+        "422":
+          description: |
+            The value is not a valid IP address (`invalid_ip_address`), or it
+            is a valid address outside the public range (`non_public_ip_address`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                invalid_ip_address:
+                  $ref: "#/components/examples/InvalidIpAddress"
+                non_public_ip_address:
+                  $ref: "#/components/examples/NonPublicIpAddress"
+        "502":
+          $ref: "#/components/responses/UpstreamError"
+        "503":
+          $ref: "#/components/responses/UpstreamRateLimited"
+        "504":
+          $ref: "#/components/responses/UpstreamTimeout"
+
+  /health:
+    get:
+      tags: [Operations]
+      operationId: getHealth
+      summary: Liveness check
+      description: |
+        Returns `200` while the process is able to serve requests. It does not
+        call the upstream provider, so a provider outage does not cause the
+        orchestrator to restart healthy instances.
+      responses:
+        "200":
+          description: The service is running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+components:
+  schemas:
+    Geolocation:
+      type: object
+      description: Location and network details for one IP address.
+      required: [ip_address, ip_version, location, network]
+      properties:
+        ip_address:
+          type: string
+          description: The IP address that was looked up, in canonical form.
+          examples: ["8.8.8.8"]
+        ip_version:
+          type: integer
+          enum: [4, 6]
+          description: IP protocol version of the address.
+          examples: [4]
+        location:
+          $ref: "#/components/schemas/Location"
+        network:
+          $ref: "#/components/schemas/Network"
+
+    Location:
+      type: object
+      description: |
+        Approximate physical location. IP geolocation is accurate to the
+        country level, mostly accurate to the region, and only indicative at
+        the city level.
+      required: [country, region, city, postal_code, coordinates, timezone]
+      properties:
+        country:
+          oneOf:
+            - $ref: "#/components/schemas/Country"
+            - type: "null"
+        region:
+          oneOf:
+            - $ref: "#/components/schemas/Region"
+            - type: "null"
+        city:
+          type: [string, "null"]
+          examples: [Ashburn]
+        postal_code:
+          type: [string, "null"]
+          examples: ["20149"]
+        coordinates:
+          oneOf:
+            - $ref: "#/components/schemas/Coordinates"
+            - type: "null"
+        timezone:
+          type: [string, "null"]
+          description: IANA time zone name.
+          examples: [America/New_York]
+
+    Country:
+      type: object
+      required: [code, name]
+      properties:
+        code:
+          type: string
+          description: ISO 3166-1 alpha-2 country code.
+          pattern: "^[A-Z]{2}$"
+          examples: [US]
+        name:
+          type: string
+          examples: [United States]
+
+    Region:
+      type: object
+      description: First-level administrative division, such as a state or province.
+      required: [code, name]
+      properties:
+        code:
+          type: [string, "null"]
+          description: Region code, usually the ISO 3166-2 subdivision suffix.
+          examples: [VA]
+        name:
+          type: string
+          examples: [Virginia]
+
+    Coordinates:
+      type: object
+      description: WGS 84 coordinates of the approximate location.
+      required: [latitude, longitude]
+      properties:
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+          examples: [39.03]
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+          examples: [-77.5]
+
+    Network:
+      type: object
+      description: Who operates the network the address belongs to.
+      required: [isp, organization, autonomous_system]
+      properties:
+        isp:
+          type: [string, "null"]
+          description: Internet service provider.
+          examples: [Google LLC]
+        organization:
+          type: [string, "null"]
+          description: Organization the address block is assigned to.
+          examples: [Google Public DNS]
+        autonomous_system:
+          oneOf:
+            - $ref: "#/components/schemas/AutonomousSystem"
+            - type: "null"
+
+    AutonomousSystem:
+      type: object
+      required: [number, name]
+      properties:
+        number:
+          type: integer
+          minimum: 0
+          description: Autonomous system number (ASN).
+          examples: [15169]
+        name:
+          type: [string, "null"]
+          examples: [Google LLC]
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ok
+
+    Problem:
+      type: object
+      description: An error response in RFC 9457 Problem Details format.
+      required: [type, title, status, detail, code]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          description: URI that identifies the problem type.
+          examples: [/problems/invalid-ip-address]
+        title:
+          type: string
+          description: Short summary of the problem type.
+          examples: [Invalid IP address]
+        status:
+          type: integer
+          description: HTTP status code of the response.
+          examples: [422]
+        detail:
+          type: string
+          description: Explanation specific to this occurrence.
+          examples: ["'999.1.1.1' is not a valid IPv4 or IPv6 address."]
+        code:
+          type: string
+          description: Stable, machine-readable error code.
+          enum:
+            - invalid_ip_address
+            - non_public_ip_address
+            - geolocation_not_found
+            - upstream_error
+            - upstream_rate_limited
+            - upstream_timeout
+            - not_found
+            - method_not_allowed
+            - internal_error
+          examples: [invalid_ip_address]
+
+  headers:
+    Retry-After:
+      description: Number of seconds after which the request can be retried.
+      required: true
+      schema:
+        type: integer
+        minimum: 0
+        examples: [42]
+
+  examples:
+    InvalidIpAddress:
+      summary: Malformed IP address
+      value:
+        type: /problems/invalid-ip-address
+        title: Invalid IP address
+        status: 422
+        detail: "'999.1.1.1' is not a valid IPv4 or IPv6 address."
+        code: invalid_ip_address
+    NonPublicIpAddress:
+      summary: Private address
+      value:
+        type: /problems/non-public-ip-address
+        title: IP address is not public
+        status: 422
+        detail: "'10.0.0.1' is not a public IP address and has no geographic location."
+        code: non_public_ip_address
+
+  responses:
+    Geolocation:
+      description: Geolocation data for the IP address.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Geolocation"
+          examples:
+            ipv4:
+              summary: Google Public DNS
+              value:
+                ip_address: 8.8.8.8
+                ip_version: 4
+                location:
+                  country: { code: US, name: United States }
+                  region: { code: VA, name: Virginia }
+                  city: Ashburn
+                  postal_code: "20149"
+                  coordinates: { latitude: 39.03, longitude: -77.5 }
+                  timezone: America/New_York
+                network:
+                  isp: Google LLC
+                  organization: Google Public DNS
+                  autonomous_system: { number: 15169, name: Google LLC }
+
+    NonPublicIpAddress:
+      description: The caller's address is not public, for example when called from `localhost`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            non_public_ip_address:
+              $ref: "#/components/examples/NonPublicIpAddress"
+
+    GeolocationNotFound:
+      description: The address is valid and public, but the data source has no location for it.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: /problems/geolocation-not-found
+            title: Geolocation not found
+            status: 404
+            detail: "No geolocation data is available for '203.0.113.7'."
+            code: geolocation_not_found
+
+    UpstreamError:
+      description: The geolocation provider returned an error or a response the service could not read.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: /problems/upstream-error
+            title: Upstream provider error
+            status: 502
+            detail: The geolocation provider returned an unexpected response.
+            code: upstream_error
+
+    UpstreamRateLimited:
+      description: The upstream lookup quota is used up. Retry after the number of seconds in `Retry-After`.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: /problems/upstream-rate-limited
+            title: Upstream rate limit reached
+            status: 503
+            detail: The geolocation provider's rate limit was reached. Retry in 42 seconds.
+            code: upstream_rate_limited
+
+    UpstreamTimeout:
+      description: The geolocation provider did not respond in time.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: /problems/upstream-timeout
+            title: Upstream provider timeout
+            status: 504
+            detail: The geolocation provider did not respond in time.
+            code: upstream_timeout

@@ -1,0 +1,25 @@
+services:
+  api:
+    build:
+      context: .
+      target: runtime
+    image: geolocation-service:latest
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Requests from the host reach the container through Docker's gateway, which
+      # has a private address. Trusting the private ranges lets you simulate a proxy
+      # with `curl -H 'X-Forwarded-For: 1.1.1.1'` locally. In production, set this
+      # to the load balancer's addresses only.
+      GEO_TRUSTED_PROXIES: ${GEO_TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+    restart: unless-stopped
+
+  # Lint, type-check and test inside a container: `docker compose run --rm tests`
+  tests:
+    build:
+      context: .
+      target: dev
+    profiles: [test]
