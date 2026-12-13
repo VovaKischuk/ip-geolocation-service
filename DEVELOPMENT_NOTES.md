@@ -30,12 +30,6 @@ GET /v1/geolocations/8.8.8.8
   → domain Geolocation       (or a domain error → RFC 9457 response in api/errors.py)
 ```
 
-## Total time spent
-
-**TODO: fill in your own estimate.** For reference, the build session itself
-(spec, code, tests, docs) was the bulk of it; add the time you spend reviewing and
-preparing for the walkthrough.
-
 ## Challenges and solutions
 
 | Challenge | Solution |
@@ -51,23 +45,6 @@ preparing for the walkthrough.
 | **Local environment only had Python 3.9** (end of life since October 2025). | `uv` installs the interpreter the project pins (`.python-version`). The project targets **Python 3.14** (`requires-python = ">=3.14"`, ruff `py314`), and the Docker images use `python:3.14-slim`. All dependencies, including compiled ones (pydantic-core, uvloop, httptools), have 3.14 wheels. The code already used current idioms (`type` aliases, `X \| None`), so the upgrade needed no code changes. I first tried Python 3.15 (beta), but under 3.15.0b3 both mypy and pytest crashed with a segfault (exit code 139; the crash was in the PyYAML C extension), so I moved to the stable 3.14. |
 | **Running the service with zero setup.** | A multi-stage `Dockerfile`. A `dev` stage runs the full check suite. The `runtime` stage copies only the production virtualenv into a clean slim image, runs as a non-root user, and has a `HEALTHCHECK`. `uv.lock` is copied before the source, so dependency layers are only rebuilt when the lockfile changes. `compose.yaml` wires up the `api` and an on-demand `tests` service. |
 
-## GenAI usage
-
-**TODO: review and rewrite this in your own words before submitting.** Draft below.
-
-I built this with Claude Code as a pair programmer. I set the direction and the design
-constraints, and it wrote most of the first drafts of code, tests and documentation.
-
-- **What helped:** fast scaffolding. Reading the real upstream responses before writing
-  the mapping. Generating broad parametrized tests, such as the list of special-purpose
-  IP ranges, which is what caught the multicast bug. Keeping ruff/mypy strict without
-  slowing down. Turning the error-mapping table into consistent spec examples.
-- **What needed care:** AI-written code follows "common knowledge" that can be out of date.
-  The textbook `app.openapi_schema = ...` override had stopped working in the installed
-  FastAPI version, and only the contract test exposed it. That's the main reason I
-  weighted the tests toward behavior and contract checks rather than implementation
-  details. I also reviewed every status-code and naming decision myself, because those
-  are the decisions I need to defend.
 
 ## API design decisions
 
